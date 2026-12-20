@@ -12,6 +12,7 @@ let catalogGroup = 'Pierna';
 let toastMsg = '';
 let draft = JSON.parse(localStorage.getItem('thehub.draft') || 'null');
 let draftDayOverride = null; // permite entrenar otro día en un día de descanso
+let weekOffset = 0;          // 0 = semana actual, -1 = pasada, +1 = siguiente
 
 // ---------- utilidades ----------
 const dateStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -64,9 +65,16 @@ function isDeloadWeek() {
   return Math.floor(days / 7) % weeks === weeks - 1;
 }
 
-// Sesiones guardadas dentro de la semana actual (lunes a domingo).
-function sessionsThisWeek() {
+// Lunes de la semana mostrada (weekOffset semanas desde la actual).
+function shownMonday() {
   const mon = mondayOf(new Date());
+  mon.setDate(mon.getDate() + 7 * weekOffset);
+  return mon;
+}
+
+// Sesiones guardadas dentro de la semana mostrada (lunes a domingo).
+function sessionsThisWeek() {
+  const mon = shownMonday();
   const sun = new Date(mon); sun.setDate(sun.getDate() + 7);
   return data.sessions.filter((s) => {
     const d = new Date(s.date + 'T00:00:00');
@@ -253,8 +261,10 @@ function finishSession() {
 // ---------- semana ----------
 function renderWeek() {
   const plan = ensurePlan();
-  const mon = mondayOf(new Date());
+  const mon = shownMonday();
   const today = new Date(); today.setHours(0, 0, 0, 0);
+  const label = weekOffset === 0 ? 'Semana actual' : weekOffset === -1 ? 'Semana pasada' : weekOffset === 1 ? 'Semana siguiente' : `Semana del ${fmtShort(mon)}`;
+  const sunday = new Date(mon); sunday.setDate(mon.getDate() + 6);
   const done = sessionsThisWeek();
   const doneDates = new Set(done.map((s) => s.date));
   const planned = data.settings.weekSchedule.filter((x) => x !== null).length;
@@ -290,7 +300,12 @@ function renderWeek() {
 
   view.innerHTML = `
     ${backupBanner()}
-    <div class="hero"><div class="muted">Semana del ${fmtShort(mon)}</div>
+    <div class="week-nav">
+      <button class="secondary small" data-action="week-shift" data-delta="-1" type="button">← Anterior</button>
+      <strong>${label}</strong>
+      <button class="secondary small" data-action="week-shift" data-delta="1" type="button">Siguiente →</button>
+    </div>
+    <div class="hero"><div class="muted">${fmtShort(mon)} – ${fmtShort(sunday)}</div>
       <h2>${done.length} de ${planned} sesiones</h2>
       <div class="bar"><span style="width:${planned ? Math.min(100, Math.round(done.length / planned * 100)) : 0}%"></span></div>
     </div>
@@ -647,6 +662,7 @@ view.addEventListener('click', (e) => {
   else if (a === 'discard') { draft = null; draftDayOverride = null; saveDraft(); toast('Sesión descartada.'); }
   else if (a === 'finish') { finishSession(); }
   else if (a === 'go-export') { setTab('more'); moreSection = 'settings'; render(); }
+  else if (a === 'week-shift') { weekOffset += Number(el.dataset.delta); }
   else if (a === 'more-open') { moreSection = el.dataset.section || null; render(); window.scrollTo(0, 0); }
   else if (a === 'save-cardio') saveCardio();
   else if (a === 'pick-group') { catalogGroup = el.dataset.group; render(); }

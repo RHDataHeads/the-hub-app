@@ -82,6 +82,8 @@ label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px
 .sticky-actions { position: sticky; bottom: 92px; background: linear-gradient(to top, var(--bg) 70%, transparent); padding: 12px 0; margin-top: 8px; }
 
 /* Semana */
+.week-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.week-nav strong { font-size: 15px; text-align: center; }
 .week-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .week-row:last-child { border-bottom: 0; }
 .week-row.today { background: var(--accent-soft); margin: 0 -16px; padding: 12px 16px; border-radius: 12px; }

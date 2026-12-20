@@ -223,6 +223,10 @@ function renderToday() {
           <input inputmode="numeric" data-field="reps" data-ex="${ei}" data-set="${si}" value="${esc(s.reps)}" aria-label="Repeticiones serie ${si + 1}" />
           <button class="check ${s.done ? 'on' : ''}" data-action="toggle-set" data-ex="${ei}" data-set="${si}" type="button" aria-label="Marcar serie">✓</button>
         </div>`).join('')}
+      <details class="ex-item" data-key="item-${ei}" ${openSections.has('item-' + ei) ? 'open' : ''}>
+        <summary>Modificar ejercicio</summary>
+        ${editFormHtml(ei, plan[dayIndex].items[ei])}
+      </details>
     </div>`).join('');
 
   view.innerHTML = `
@@ -257,7 +261,7 @@ function addPanelHtml() {
         <button class="ghost small" data-action="toggle-add" type="button">Cerrar</button></div>
       ${sections}
       <h3>Crear ejercicio nuevo</h3>
-      <label>Nombre</label><input id="pick-name" placeholder="Ej. Abductor de cadera" />
+      <label>Nombre</label><input id="pick-name" placeholder="Ej. Abducción de cadera" />
       <label>Sección</label>
       <select id="pick-section">${SECTIONS.map((s, i) => `<option value="${i}">${esc(sectionLabel(s))}</option>`).join('')}</select>
       <div style="margin-top:12px"><button data-action="add-custom-to-day" type="button">Crear y agregar</button></div>
@@ -288,6 +292,62 @@ function addCustomToDay() {
   const ex = { id: 'c-' + uid(), name, group: s.group, subgroup: s.subgroup, machine: false };
   data.customExercises.push(ex);
   addToDay(shownDayIndex, ex.id);
+}
+
+function editFormHtml(ei, pi) {
+  return `
+    <label>Ejercicio</label>
+    <select id="ed-${ei}-ex">${allExercises().map((e) => `<option value="${esc(e.id)}" ${e.id === pi.exerciseId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select>
+    <div class="row4">
+      <div><label>Series</label><input id="ed-${ei}-sets" inputmode="numeric" value="${esc(pi.sets)}" /></div>
+      <div><label>Reps mín</label><input id="ed-${ei}-min" inputmode="numeric" value="${esc(pi.repMin)}" /></div>
+      <div><label>Reps máx</label><input id="ed-${ei}-max" inputmode="numeric" value="${esc(pi.repMax)}" /></div>
+      <div><label>Descanso (s)</label><input id="ed-${ei}-rest" inputmode="numeric" value="${esc(pi.rest)}" /></div>
+    </div>
+    <label>Incremento (kg)</label><input id="ed-${ei}-inc" inputmode="decimal" value="${esc(pi.increment)}" />
+    <div class="row2" style="margin-top:12px">
+      <button data-action="save-item" data-ei="${ei}" type="button">Guardar cambios</button>
+      <button class="danger" data-action="remove-item" data-ei="${ei}" type="button">Quitar del día</button>
+    </div>`;
+}
+
+function saveItem(ei) {
+  const pi = data.plan[shownDayIndex].items[ei];
+  const ex = findExercise(document.getElementById(`ed-${ei}-ex`).value, data.customExercises);
+  if (!ex) return toast('Elige un ejercicio válido.');
+  const sets = num(document.getElementById(`ed-${ei}-sets`).value);
+  const repMin = num(document.getElementById(`ed-${ei}-min`).value);
+  const repMax = num(document.getElementById(`ed-${ei}-max`).value);
+  const rest = num(document.getElementById(`ed-${ei}-rest`).value);
+  const increment = num(document.getElementById(`ed-${ei}-inc`).value);
+  if (!(Number.isInteger(sets) && sets >= 1 && sets <= 10)) return toast('Series: un número entre 1 y 10.');
+  if (!(Number.isInteger(repMin) && repMin >= 1)) return toast('Reps mínimas: un entero mayor que 0.');
+  if (!(Number.isInteger(repMax) && repMax >= repMin)) return toast('Reps máximas: un entero igual o mayor que las mínimas.');
+  if (!(Number.isInteger(rest) && rest >= 10)) return toast('Descanso: al menos 10 segundos.');
+  if (!(increment >= 0)) return toast('Incremento: un número mayor o igual a 0.');
+  Object.assign(pi, { exerciseId: ex.id, group: ex.group, subgroup: ex.subgroup, sets, repMin, repMax, rest, increment });
+  // Si el ejercicio ya está en la sesión de hoy, se reinicia con la nueva configuración.
+  if (draft && draft.dayIndex === shownDayIndex && draft.items[ei]) {
+    draft.items[ei] = draftItemFor(pi, isDeloadWeek());
+    saveDraft();
+  }
+  persist();
+  toast('Ejercicio actualizado.');
+}
+
+function removeItem(ei) {
+  const pi = data.plan[shownDayIndex].items[ei];
+  const inToday = draft && draft.dayIndex === shownDayIndex ? draft.items[ei] : null;
+  if (inToday && inToday.sets.some((s) => s.done) && !confirm('Este ejercicio tiene series marcadas hoy. ¿Quitarlo de la sesión de hoy?')) return;
+  data.plan[shownDayIndex].items.splice(ei, 1);
+  if (inToday) {
+    draft.items.splice(ei, 1);
+    saveDraft();
+  }
+  // Las claves de tarjetas abiertas dependen del índice: se cierran al quitar.
+  [...openSections].filter((k) => k.startsWith('item-')).forEach((k) => openSections.delete(k));
+  persist();
+  toast(`Quitado: ${exName(pi.exerciseId)}`);
 }
 
 function toggleSet(ei, si) {
@@ -731,6 +791,8 @@ view.addEventListener('click', (e) => {
   else if (a === 'toggle-add') { addOpen = !addOpen; }
   else if (a === 'add-to-day') addToDay(shownDayIndex, el.dataset.exId);
   else if (a === 'add-custom-to-day') addCustomToDay();
+  else if (a === 'save-item') saveItem(Number(el.dataset.ei));
+  else if (a === 'remove-item') removeItem(Number(el.dataset.ei));
   else if (a === 'more-open') { moreSection = el.dataset.section || null; render(); window.scrollTo(0, 0); }
   else if (a === 'save-cardio') saveCardio();
   else if (a === 'pick-group') { catalogGroup = el.dataset.group; render(); }
@@ -768,7 +830,7 @@ view.addEventListener('input', (e) => {
 // Recordar qué secciones quedaron abiertas (el toggle no burbujea, por eso captura).
 view.addEventListener('toggle', (e) => {
   const d = e.target;
-  if (!d.matches || !d.matches('details.section')) return;
+  if (!d.matches || !d.matches('details[data-key]')) return;
   if (d.open) openSections.add(d.dataset.key); else openSections.delete(d.dataset.key);
 }, true);
 

@@ -393,11 +393,16 @@ function renderWeek() {
   const doneDates = new Set(done.map((s) => s.date));
   const planned = data.settings.weekSchedule.filter((x) => x !== null).length;
 
-  // Frecuencia por grupo: cuántas veces por semana aparece cada grupo en la semana programada.
-  const freq = {};
+  // Frecuencia por sección (grupo o subgrupo): cuántas veces por semana se entrena cada una.
+  const freqMap = new Map();
   data.settings.weekSchedule.forEach((di) => {
     if (di === null || di === undefined) return;
-    plan[di].items.forEach((it) => { freq[it.group] = (freq[it.group] || 0) + 1; });
+    plan[di].items.forEach((it) => {
+      const key = it.subgroup ? `${it.group} · ${it.subgroup}` : it.group;
+      const row = freqMap.get(key) || { key, group: it.group, subgroup: it.subgroup, n: 0 };
+      row.n += 1;
+      freqMap.set(key, row);
+    });
   });
 
   const rows = WEEKDAYS.map((name, i) => {
@@ -417,9 +422,12 @@ function renderWeek() {
     </div>`;
   }).join('');
 
-  const freqRows = GROUPS.filter((g) => freq[g]).map((g) => {
-    const doneN = done.filter((s) => s.items.some((it) => findExercise(it.exerciseId, data.customExercises)?.group === g)).length;
-    return `<tr><td>${esc(g)}</td><td>${freq[g]} vez${freq[g] > 1 ? 'es' : ''}</td><td>${doneN}</td></tr>`;
+  const freqRows = [...freqMap.values()].map((row) => {
+    const doneN = done.filter((s) => s.items.some((it) => {
+      const ex = findExercise(it.exerciseId, data.customExercises);
+      return ex && sectionMatches(ex, { group: row.group, subgroup: row.subgroup });
+    })).length;
+    return `<tr><td>${esc(row.key)}</td><td>${row.n} ${row.n === 1 ? 'vez' : 'veces'}</td><td>${doneN}</td></tr>`;
   }).join('');
 
   view.innerHTML = `

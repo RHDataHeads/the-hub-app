@@ -12,10 +12,9 @@ let moreSection = null;     // null | catalog | cardio | calc | settings
 let catalogGroup = 'Pierna';
 let toastMsg = '';
 let draft = JSON.parse(localStorage.getItem('thehub.draft') || 'null');
-let draftDayOverride = null; // permite entrenar otro día en un día de descanso
+let planKey = null;          // fecha que se planea desde Semana (null = hoy)
 let weekOffset = 0;          // 0 = semana actual, -1 = pasada, +1 = siguiente
 let addOpen = false;         // panel "+ Más ejercicios" en Hoy
-let shownDayIndex = null;    // día que muestra Hoy (para agregar ejercicios a ese día)
 const openSections = new Set(); // secciones desplegadas en el panel
 
 // ---------- utilidades ----------
@@ -52,6 +51,7 @@ function ensurePlan() {
     data.plan = buildPlan(data.settings.preset, defaultExerciseFor);
     data.settings.weekSchedule = [...DEFAULT_WEEK];
     data.settings.templateVersion = TEMPLATE_VERSION;
+    data.overrides = {};
     draft = null;
     saveDraft();
     persist();
@@ -154,8 +154,39 @@ function chime() {
 }
 
 // ---------- hoy (entrenamiento) ----------
-function scheduledDayFor(date) {
-  return data.settings.weekSchedule[weekdayIndex(date)];
+// Fecha YYYY-MM-DD → Date local.
+const dateFromKey = (k) => new Date(k + 'T00:00:00');
+// Fecha que se está viendo o planeando: la del planeador, o hoy.
+const activeKey = () => planKey || dateStr();
+
+// Rutina de una fecha: la personalizada si existe; si no, la plantilla de su día de la semana.
+function workoutFor(key) {
+  const ov = data.overrides[key];
+  if (ov) return { dayIndex: ov.dayIndex, items: ov.items, custom: true };
+  const idx = data.settings.weekSchedule[weekdayIndex(dateFromKey(key))];
+  if (idx === null || idx === undefined) return { dayIndex: null, items: [], custom: false };
+  return { dayIndex: idx, items: ensurePlan()[idx].items, custom: false };
+}
+
+// Items editables de una fecha. Si no tiene rutina propia, crea una copia de la plantilla.
+// Devuelve null en días de descanso.
+function editableItems(key) {
+  if (!data.overrides[key]) {
+    const w = workoutFor(key);
+    if (w.dayIndex === null) return null;
+    data.overrides[key] = { dayIndex: w.dayIndex, items: w.items.map((it) => ({ ...it })) };
+  }
+  return data.overrides[key].items;
+}
+
+// Convierte un día de descanso en un día de entrenamiento elegido.
+function startDay(key, dayIndex) {
+  const plan = ensurePlan();
+  data.overrides[key] = { dayIndex, items: plan[dayIndex].items.map((it) => ({ ...it })) };
+  if (draft && draft.date === key) draft = null;
+  saveDraft();
+  persist();
+  toast(`${plan[dayIndex].name} agregado.`);
 }
 
 function draftItemFor(item, deload) {
@@ -170,15 +201,12 @@ function draftItemFor(item, deload) {
   };
 }
 
-function ensureDraft(dayIndex) {
-  const plan = ensurePlan();
-  if (draft && draft.dayIndex === dayIndex) return draft;
+function ensureDraft() {
+  const key = dateStr();
+  const w = workoutFor(key);
+  if (draft && draft.date === key && draft.dayIndex === w.dayIndex) return draft;
   const deload = isDeloadWeek();
-  draft = {
-    dayIndex,
-    date: dateStr(),
-    items: plan[dayIndex].items.map((item) => draftItemFor(item, deload)),
-  };
+  draft = { dayIndex: w.dayIndex, date: key, items: w.items.map((item) => draftItemFor(item, deload)) };
   saveDraft();
   return draft;
 }
@@ -190,26 +218,24 @@ function backupBanner() {
 }
 
 function renderToday() {
+  const key = dateStr();
   const plan = ensurePlan();
-  const now = new Date();
-  const sched = scheduledDayFor(now);
-  const dayIndex = draftDayOverride ?? (draft ? draft.dayIndex : sched);
-  const header = `<div class="hero"><div class="muted">${esc(fmtLong(now))}</div>
-    <h2>${dayIndex === null || dayIndex === undefined ? 'Día de descanso' : esc(plan[dayIndex].name) + ' · ' + esc(TEMPLATE_DAYS[dayIndex].focus)}</h2></div>`;
+  const w = workoutFor(key);
+  const header = `<div class="hero"><div class="muted">${esc(fmtLong(new Date()))}</div>
+    <h2>${w.dayIndex === null ? 'Día de descanso' : esc(plan[w.dayIndex].name) + ' · ' + esc(TEMPLATE_DAYS[w.dayIndex].focus)}</h2></div>`;
 
-  if (dayIndex === null || dayIndex === undefined) {
+  if (w.dayIndex === null) {
     view.innerHTML = `
       ${toastMsg ? `<div class="notice">${esc(toastMsg)}</div>` : ''}
       ${backupBanner()}
       ${header}
-      <div class="card"><p>Hoy descansas, según tu semana. Si quieres entrenar de todos modos:</p>
-        <div class="row2">${plan.map((p, i) => `<button class="secondary" data-action="force-day" data-day="${i}" type="button">Entrenar ${esc(p.name)}</button>`).join('')}</div>
+      <div class="card"><p>Hoy descansas, según tu semana. Si quieres entrenar hoy de todos modos:</p>
+        <div class="row2">${plan.map((p, i) => `<button class="secondary" data-action="start-day" data-day="${i}" type="button">Entrenar ${esc(p.name)}</button>`).join('')}</div>
       </div>`;
     return;
   }
 
-  const d = ensureDraft(dayIndex);
-  shownDayIndex = dayIndex;
+  const d = ensureDraft();
   const items = d.items.map((it, ei) => `
     <div class="card exercise">
       <div class="ex-head"><strong>${esc(exName(it.exerciseId))}</strong>
@@ -225,7 +251,7 @@ function renderToday() {
         </div>`).join('')}
       <details class="ex-item" data-key="item-${ei}" ${openSections.has('item-' + ei) ? 'open' : ''}>
         <summary>Modificar ejercicio</summary>
-        ${editFormHtml(ei, plan[dayIndex].items[ei])}
+        ${editFormHtml(ei, w.items[ei])}
       </details>
     </div>`).join('');
 
@@ -236,7 +262,7 @@ function renderToday() {
     ${backupBanner()}
     ${header}
     ${items}
-    ${addOpen ? addPanelHtml() : '<button class="secondary wide" data-action="toggle-add" type="button">+ Más ejercicios</button>'}
+    ${addOpen ? addPanelHtml(key) : '<button class="secondary wide" data-action="toggle-add" type="button">+ Más ejercicios</button>'}
     <div class="row2 sticky-actions">
       <button class="secondary" data-action="discard" type="button">Descartar</button>
       <button data-action="finish" type="button">Terminar sesión</button>
@@ -244,20 +270,21 @@ function renderToday() {
     <p class="muted center">Se guarda automáticamente en este teléfono.</p>`;
 }
 
-// Panel desplegable con todas las secciones y un formulario para crear ejercicios.
-function addPanelHtml() {
+function addPanelHtml(key) {
   const all = allExercises();
-  const sections = SECTIONS.map((s, i) => {
+  const w = workoutFor(key);
+  const dayName = w.dayIndex === null ? '' : ensurePlan()[w.dayIndex].name;
+  const sections = SECTIONS.map((s) => {
     const list = all.filter((e) => sectionMatches(e, s));
-    const key = sectionLabel(s);
-    return `<details class="section" data-key="${esc(key)}" ${openSections.has(key) ? 'open' : ''}>
-      <summary>${esc(key)} <span class="muted">(${list.length})</span></summary>
+    const label = sectionLabel(s);
+    return `<details class="section" data-key="${esc(label)}" ${openSections.has(label) ? 'open' : ''}>
+      <summary>${esc(label)} <span class="muted">(${list.length})</span></summary>
       ${list.map((e) => `<div class="pick"><span>${esc(e.name)}</span><button class="small" data-action="add-to-day" data-ex-id="${esc(e.id)}" type="button">Agregar</button></div>`).join('') || '<p class="muted">Sin ejercicios todavía. Crea uno abajo.</p>'}
     </details>`;
   }).join('');
   return `
     <div class="card add-panel">
-      <div class="ex-head"><strong>Agregar a ${esc(data.plan[shownDayIndex].name)}</strong>
+      <div class="ex-head"><strong>Agregar a ${esc(dayName)}</strong>
         <button class="ghost small" data-action="toggle-add" type="button">Cerrar</button></div>
       ${sections}
       <h3>Crear ejercicio nuevo</h3>
@@ -268,7 +295,10 @@ function addPanelHtml() {
     </div>`;
 }
 
-function addToDay(dayIndex, exerciseId) {
+function addToDay(exerciseId) {
+  const key = activeKey();
+  const items = editableItems(key);
+  if (!items) return toast('Este día no tiene entrenamiento. Elige un tipo de entrenamiento primero.');
   const ex = findExercise(exerciseId, data.customExercises);
   if (!ex) return toast('Ejercicio no encontrado.');
   const p = PRESETS[data.settings.preset] || PRESETS[DEFAULT_PRESET];
@@ -276,8 +306,8 @@ function addToDay(dayIndex, exerciseId) {
     exerciseId: ex.id, group: ex.group, subgroup: ex.subgroup,
     sets: p.sets, repMin: p.repMin, repMax: p.repMax, increment: p.increment, rest: p.rest,
   };
-  data.plan[dayIndex].items.push(item);
-  if (draft && draft.dayIndex === dayIndex) {
+  items.push(item);
+  if (draft && draft.date === key) {
     draft.items.push(draftItemFor(item, isDeloadWeek()));
     saveDraft();
   }
@@ -291,7 +321,7 @@ function addCustomToDay() {
   const s = SECTIONS[Number(document.getElementById('pick-section').value)];
   const ex = { id: 'c-' + uid(), name, group: s.group, subgroup: s.subgroup, machine: false };
   data.customExercises.push(ex);
-  addToDay(shownDayIndex, ex.id);
+  addToDay(ex.id);
 }
 
 function editFormHtml(ei, pi) {
@@ -312,7 +342,10 @@ function editFormHtml(ei, pi) {
 }
 
 function saveItem(ei) {
-  const pi = data.plan[shownDayIndex].items[ei];
+  const key = activeKey();
+  const items = editableItems(key);
+  if (!items || !items[ei]) return toast('No encontré ese ejercicio.');
+  const pi = items[ei];
   const ex = findExercise(document.getElementById(`ed-${ei}-ex`).value, data.customExercises);
   if (!ex) return toast('Elige un ejercicio válido.');
   const sets = num(document.getElementById(`ed-${ei}-sets`).value);
@@ -327,7 +360,7 @@ function saveItem(ei) {
   if (!(increment >= 0)) return toast('Incremento: un número mayor o igual a 0.');
   Object.assign(pi, { exerciseId: ex.id, group: ex.group, subgroup: ex.subgroup, sets, repMin, repMax, rest, increment });
   // Si el ejercicio ya está en la sesión de hoy, se reinicia con la nueva configuración.
-  if (draft && draft.dayIndex === shownDayIndex && draft.items[ei]) {
+  if (draft && draft.date === key && draft.items[ei]) {
     draft.items[ei] = draftItemFor(pi, isDeloadWeek());
     saveDraft();
   }
@@ -336,10 +369,13 @@ function saveItem(ei) {
 }
 
 function removeItem(ei) {
-  const pi = data.plan[shownDayIndex].items[ei];
-  const inToday = draft && draft.dayIndex === shownDayIndex ? draft.items[ei] : null;
-  if (inToday && inToday.sets.some((s) => s.done) && !confirm('Este ejercicio tiene series marcadas hoy. ¿Quitarlo de la sesión de hoy?')) return;
-  data.plan[shownDayIndex].items.splice(ei, 1);
+  const key = activeKey();
+  const items = editableItems(key);
+  if (!items || !items[ei]) return;
+  const pi = items[ei];
+  const inToday = draft && draft.date === key ? draft.items[ei] : null;
+  if (inToday && inToday.sets.some((s) => s.done) && !confirm('Este ejercicio tiene series marcadas hoy. ¿Quitarlo de la sesión?')) return;
+  items.splice(ei, 1);
   if (inToday) {
     draft.items.splice(ei, 1);
     saveDraft();
@@ -374,15 +410,13 @@ function finishSession() {
     .filter((it) => it.sets.length);
   if (!items.length) return toast('Marca al menos una serie antes de terminar.');
   if (!data.settings.startDate) data.settings.startDate = dateStr();
-  data.sessions.push({ id: uid(), date: dateStr(), dayIndex: draft.dayIndex, items });
+  data.sessions.push({ id: uid(), date: draft.date, dayIndex: draft.dayIndex, items });
   draft = null;
-  draftDayOverride = null;
   saveDraft();
   persist();
   toast('Sesión guardada.');
 }
 
-// ---------- semana ----------
 function renderWeek() {
   const plan = ensurePlan();
   const mon = shownMonday();
@@ -391,7 +425,25 @@ function renderWeek() {
   const sunday = new Date(mon); sunday.setDate(mon.getDate() + 6);
   const done = sessionsThisWeek();
   const doneDates = new Set(done.map((s) => s.date));
-  const planned = data.settings.weekSchedule.filter((x) => x !== null).length;
+  const planned = data.settings.weekSchedule.filter((x) => x !== null && x !== undefined).length;
+
+  const rows = WEEKDAYS.map((name, i) => {
+    const d = new Date(mon); d.setDate(mon.getDate() + i);
+    const key = dateStr(d);
+    const w = workoutFor(key);
+    const isToday = d.getTime() === today.getTime();
+    const plannable = d >= today;
+    let status;
+    if (w.dayIndex === null) status = '<span class="muted">Descanso</span>';
+    else if (doneDates.has(key)) status = `<span class="ok">${esc(plan[w.dayIndex].name)} · ✓ Hecho</span>`;
+    else if (!plannable) status = `<span class="warnText">${esc(plan[w.dayIndex].name)} · Pendiente</span>`;
+    else status = `<span class="${w.custom ? 'custom' : 'muted'}">${esc(plan[w.dayIndex].name)} · ${w.custom ? 'Personalizado' : 'Programado'}</span>`;
+    const attrs = plannable ? `data-action="open-planner" data-date="${key}" role="button"` : '';
+    return `<div class="week-row ${isToday ? 'today' : ''} ${plannable ? 'tap' : ''}" ${attrs}>
+      <div><strong>${esc(name)}</strong> <span class="muted">${fmtShort(d)}</span>${isToday ? ' <span class="tag">Hoy</span>' : ''}</div>
+      <div class="week-status">${status}${plannable ? ' <span class="muted">›</span>' : ''}</div>
+    </div>`;
+  }).join('');
 
   // Frecuencia por sección (grupo o subgrupo): cuántas veces por semana se entrena cada una.
   const freqMap = new Map();
@@ -404,24 +456,6 @@ function renderWeek() {
       freqMap.set(key, row);
     });
   });
-
-  const rows = WEEKDAYS.map((name, i) => {
-    const d = new Date(mon); d.setDate(mon.getDate() + i);
-    const di = data.settings.weekSchedule[i];
-    const isToday = d.getTime() === today.getTime();
-    const dateKey = dateStr(d);
-    const isPast = d < today;
-    let status = '';
-    if (di === null || di === undefined) status = '<span class="muted">Descanso</span>';
-    else if (doneDates.has(dateKey)) status = '<span class="ok">✓ Hecho</span>';
-    else if (isPast) status = '<span class="warnText">Pendiente</span>';
-    else status = '<span class="muted">Programado</span>';
-    return `<div class="week-row ${isToday ? 'today' : ''}">
-      <div><strong>${esc(name)}</strong> <span class="muted">${fmtShort(d)}</span>${isToday ? ' <span class="tag">Hoy</span>' : ''}</div>
-      <div class="week-status">${di === null || di === undefined ? status : `${esc(plan[di].name)} · ${status}`}</div>
-    </div>`;
-  }).join('');
-
   const freqRows = [...freqMap.values()].map((row) => {
     const doneN = done.filter((s) => s.items.some((it) => {
       const ex = findExercise(it.exerciseId, data.customExercises);
@@ -442,12 +476,50 @@ function renderWeek() {
       <div class="bar"><span style="width:${planned ? Math.min(100, Math.round(done.length / planned * 100)) : 0}%"></span></div>
     </div>
     <div class="card">${rows}</div>
+    <p class="muted center">Toca un día de hoy en adelante para planear sus ejercicios.</p>
     <h2>Frecuencia por grupo</h2>
     <div class="card"><table><tr><th>Grupo</th><th>Por semana</th><th>Hechas</th></tr>${freqRows}</table></div>
     <p class="muted center">Cambia el orden de la semana en Más → Ajustes.</p>`;
 }
 
-// ---------- progreso ----------
+// Planeador de un día (hoy o futuro): edita solo esa fecha.
+function planCardHtml(it, ei) {
+  return `<div class="card exercise">
+    <div class="ex-head"><strong>${esc(exName(it.exerciseId))}</strong></div>
+    <div class="muted">${it.sets} series × ${it.repMin}–${it.repMax} reps · descanso ${it.rest} s · incremento ${it.increment} kg</div>
+    <details class="ex-item" data-key="item-${ei}" ${openSections.has('item-' + ei) ? 'open' : ''}>
+      <summary>Modificar ejercicio</summary>
+      ${editFormHtml(ei, it)}
+    </details>
+  </div>`;
+}
+
+function renderPlanner() {
+  const key = planKey;
+  const plan = ensurePlan();
+  const date = dateFromKey(key);
+  const w = workoutFor(key);
+  const back = `<button class="ghost small back" data-action="close-planner" type="button">← Semana</button>`;
+  const head = `<div class="hero"><div class="muted">${esc(fmtLong(date))}${key === dateStr() ? ' · hoy' : ''}</div>`;
+
+  if (w.dayIndex === null) {
+    view.innerHTML = `${back}${head}<h2>Día de descanso</h2></div>
+      <div class="card"><p>Si quieres entrenar este día, elige el tipo de entrenamiento:</p>
+        <div class="row2">${plan.map((p, i) => `<button class="secondary" data-action="start-day" data-day="${i}" type="button">${esc(p.name)}</button>`).join('')}</div>
+      </div>`;
+    return;
+  }
+
+  view.innerHTML = `
+    ${back}
+    ${toastMsg ? `<div class="notice">${esc(toastMsg)}</div>` : ''}
+    ${head}<h2>${esc(plan[w.dayIndex].name)} · ${esc(TEMPLATE_DAYS[w.dayIndex].focus)}</h2>
+      ${w.custom ? '<p class="muted">Rutina personalizada para este día.</p>' : '<p class="muted">Rutina de la plantilla. Si la cambias, solo cambia este día.</p>'}
+    </div>
+    ${w.items.map((it, ei) => planCardHtml(it, ei)).join('')}
+    ${addOpen ? addPanelHtml(key) : '<button class="secondary wide" data-action="toggle-add" type="button">+ Más ejercicios</button>'}`;
+}
+
 function renderProgress() {
   const best = {};
   for (const s of data.sessions) {
@@ -708,7 +780,7 @@ function saveProfile() {
 function saveWeek() {
   const sched = [...document.querySelectorAll('[data-week]')].map((el) => (el.value === '' ? null : Number(el.value)));
   data.settings.weekSchedule = sched;
-  draft = null; draftDayOverride = null; saveDraft();
+  draft = null; saveDraft();
   persist();
   toast('Semana guardada.');
 }
@@ -753,7 +825,7 @@ async function importFile(file) {
     const next = importJson(text);
     if (!confirm('¿Reemplazar tus datos actuales con este respaldo?')) return;
     data = next;
-    draft = null; draftDayOverride = null; saveDraft();
+    draft = null; saveDraft();
     persist();
     toast('Respaldo importado.');
   } catch (err) {
@@ -766,6 +838,7 @@ const TABS = ['today', 'week', 'progress', 'more'];
 
 function setTab(t) {
   tab = t;
+  planKey = null;
   if (t !== 'more') moreSection = null;
   location.hash = t;
   render();
@@ -773,8 +846,9 @@ function setTab(t) {
 }
 
 function render() {
-  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab || (tab === 'more' && b.dataset.tab === 'more')));
-  if (tab === 'today') renderToday();
+  document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+  if (planKey) renderPlanner();
+  else if (tab === 'today') renderToday();
   else if (tab === 'week') renderWeek();
   else if (tab === 'progress') renderProgress();
   else renderMore();
@@ -789,21 +863,26 @@ view.addEventListener('click', (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
   const a = el.dataset.action;
-  if (a === 'force-day') { draft = null; draftDayOverride = Number(el.dataset.day); saveDraft(); }
-  else if (a === 'toggle-set') return toggleSet(Number(el.dataset.ex), Number(el.dataset.set));
-  else if (a === 'rest') startTimer(draft.items[Number(el.dataset.ex)].rest, `Descanso · ${exName(draft.items[Number(el.dataset.ex)].exerciseId)}`);
-  else if (a === 'discard') { draft = null; draftDayOverride = null; saveDraft(); toast('Sesión descartada.'); }
+  if (a === 'toggle-set') return toggleSet(Number(el.dataset.ex), Number(el.dataset.set));
+  if (a === 'rest') {
+    const it = draft && draft.items[Number(el.dataset.ex)];
+    if (it) startTimer(it.rest, `Descanso · ${exName(it.exerciseId)}`);
+  }
+  else if (a === 'discard') { draft = null; saveDraft(); toast('Sesión descartada.'); }
   else if (a === 'finish') { finishSession(); }
-  else if (a === 'go-export') { setTab('more'); moreSection = 'settings'; render(); }
+  else if (a === 'go-export') { setTab('more'); moreSection = 'settings'; }
+  else if (a === 'more-open') { moreSection = el.dataset.section || null; window.scrollTo(0, 0); }
+  else if (a === 'open-planner') { planKey = el.dataset.date; addOpen = false; window.scrollTo(0, 0); }
+  else if (a === 'close-planner') { planKey = null; addOpen = false; }
+  else if (a === 'start-day') { startDay(activeKey(), Number(el.dataset.day)); }
   else if (a === 'week-shift') { weekOffset += Number(el.dataset.delta); }
   else if (a === 'toggle-add') { addOpen = !addOpen; }
-  else if (a === 'add-to-day') addToDay(shownDayIndex, el.dataset.exId);
+  else if (a === 'add-to-day') addToDay(el.dataset.exId);
   else if (a === 'add-custom-to-day') addCustomToDay();
   else if (a === 'save-item') saveItem(Number(el.dataset.ei));
   else if (a === 'remove-item') removeItem(Number(el.dataset.ei));
-  else if (a === 'more-open') { moreSection = el.dataset.section || null; render(); window.scrollTo(0, 0); }
   else if (a === 'save-cardio') saveCardio();
-  else if (a === 'pick-group') { catalogGroup = el.dataset.group; render(); }
+  else if (a === 'pick-group') { catalogGroup = el.dataset.group; }
   else if (a === 'add-exercise') addExercise();
   else if (a === 'calc-1rm') calc1rm();
   else if (a === 'save-lab') {
@@ -817,11 +896,11 @@ view.addEventListener('click', (e) => {
   else if (a === 'save-week') saveWeek();
   else if (a === 'save-settings') saveSettings();
   else if (a === 'save-plan') savePlan();
-  else if (a === 'reset-plan') { data.plan = buildPlan(document.getElementById('s-preset').value, defaultExerciseFor); draft = null; saveDraft(); persist(); toast('Plan regenerado.'); }
+  else if (a === 'reset-plan') { data.plan = buildPlan(document.getElementById('s-preset').value, defaultExerciseFor); data.overrides = {}; draft = null; saveDraft(); persist(); toast('Plan regenerado.'); }
   else if (a === 'export') exportData();
   else if (a === 'reset-all') {
     if (confirm('Se borrarán todos tus datos en este teléfono. ¿Continuar?')) {
-      data = emptyData(); draft = null; draftDayOverride = null; saveDraft(); persist(); stopTimer(); toast('Datos borrados.');
+      data = emptyData(); draft = null; saveDraft(); persist(); stopTimer(); toast('Datos borrados.');
     }
   }
   render();

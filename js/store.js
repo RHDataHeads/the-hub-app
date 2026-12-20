@@ -17,6 +17,7 @@ export function emptyData() {
       lastBackup: null, // fecha YYYY-MM-DD del último respaldo exportado
     },
     plan: null, // generado desde metodología; editable
+    overrides: {}, // { 'YYYY-MM-DD': { dayIndex, items } } rutina personalizada por fecha
     customExercises: [], // { id, name, group, subgroup?, machine }
     sessions: [], // { id, date, dayIndex, items: [{ exerciseId, sets:[{weight,reps}] }] }
     cardio: [], // { id, date, minutes, avgHr, zone }

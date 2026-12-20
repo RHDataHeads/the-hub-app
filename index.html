@@ -16,19 +16,17 @@
     <div id="timer" class="timer hidden" aria-live="polite">
       <span id="timer-label"></span>
       <strong id="timer-count">0:00</strong>
-      <button id="timer-stop" class="ghost" type="button">Parar</button>
+      <button id="timer-stop" class="timer-stop" type="button">Parar</button>
     </div>
   </header>
 
   <main id="view"></main>
 
   <nav class="tabs" aria-label="Secciones">
-    <button data-tab="train" class="active" type="button">Entrenar</button>
-    <button data-tab="cardio" type="button">Cardio</button>
-    <button data-tab="catalog" type="button">Catálogo</button>
-    <button data-tab="progress" type="button">Progreso</button>
-    <button data-tab="calc" type="button">Calcular</button>
-    <button data-tab="settings" type="button">Ajustes</button>
+    <button data-tab="today" class="active" type="button"><span class="ico">▶</span>Hoy</button>
+    <button data-tab="week" type="button"><span class="ico">▦</span>Semana</button>
+    <button data-tab="progress" type="button"><span class="ico">↗</span>Progreso</button>
+    <button data-tab="more" type="button"><span class="ico">≡</span>Más</button>
   </nav>
 
   <script type="module" src="js/app.js"></script>

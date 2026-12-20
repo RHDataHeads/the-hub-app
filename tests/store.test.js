@@ -19,3 +19,9 @@ test('acepta respaldo válido y completa campos faltantes', () => {
 test('validateBackup exige arreglos de sesiones y cardio', () => {
   assert.equal(validateBackup({ ...emptyData(), sessions: 'x' }), false);
 });
+
+test('respaldo antiguo recibe semana por defecto', async () => {
+  const data = importJson(JSON.stringify({ version: 1, sessions: [], cardio: [], customExercises: [], settings: { preset: 'fuerza' } }));
+  assert.equal(data.settings.preset, 'fuerza');
+  assert.equal(data.settings.weekSchedule.length, 7);
+});

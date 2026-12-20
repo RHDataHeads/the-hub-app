@@ -1,11 +1,21 @@
 // Persistencia en localStorage con exportar/importar JSON.
+import { DEFAULT_WEEK } from './methodology.js';
+
 const KEY = 'thehub.v1';
 
 export function emptyData() {
   return {
     version: 1,
     profile: null, // { sex, age, heightCm, weightKg, hrRest, hrMax }
-    settings: { preset: 'masa', deloadWeeks: 5, deficit: 0.2, activity: 1.375, startDate: null },
+    settings: {
+      preset: 'masa',
+      deloadWeeks: 5,
+      deficit: 0.2,
+      activity: 1.375,
+      startDate: null,
+      weekSchedule: [...DEFAULT_WEEK],
+      lastBackup: null, // fecha YYYY-MM-DD del último respaldo exportado
+    },
     plan: null, // generado desde metodología; editable
     customExercises: [], // { id, name, group, subgroup?, machine }
     sessions: [], // { id, date, dayIndex, items: [{ exerciseId, sets:[{weight,reps}] }] }
@@ -23,12 +33,18 @@ export function validateBackup(obj) {
   return true;
 }
 
+// Completa campos nuevos en respaldos antiguos.
+export function normalize(parsed) {
+  const base = emptyData();
+  return { ...base, ...parsed, settings: { ...base.settings, ...(parsed.settings || {}) } };
+}
+
 export function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return emptyData();
     const parsed = JSON.parse(raw);
-    return validateBackup(parsed) ? { ...emptyData(), ...parsed } : emptyData();
+    return validateBackup(parsed) ? normalize(parsed) : emptyData();
   } catch {
     return emptyData();
   }
@@ -51,5 +67,5 @@ export function importJson(text) {
     throw new Error('El archivo no es JSON válido.');
   }
   if (!validateBackup(parsed)) throw new Error('El respaldo no tiene el formato de The Hub.');
-  return { ...emptyData(), ...parsed };
+  return normalize(parsed);
 }

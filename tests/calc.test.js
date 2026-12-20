@@ -45,3 +45,15 @@ test('formatMmSs', () => {
   assert.equal(formatMmSs(125), '2:05');
   assert.equal(formatMmSs(0), '0:00');
 });
+
+import { weekdayIndex, mondayOf } from '../js/methodology.js';
+
+test('lunes es índice 0 y domingo 6', () => {
+  assert.equal(weekdayIndex(new Date(2026, 11, 14)), 0); // 14 dic 2026 es lunes
+  assert.equal(weekdayIndex(new Date(2026, 11, 20)), 6);
+});
+
+test('mondayOf regresa al lunes de la semana', () => {
+  const m = mondayOf(new Date(2026, 11, 20));
+  assert.equal(m.getDate(), 14);
+});

@@ -1,4 +1,4 @@
-const CACHE = 'thehub-v1';
+const CACHE = 'thehub-v2';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icons/icon.svg',
   './js/app.js', './js/calc.js', './js/progression.js', './js/catalog.js', './js/methodology.js', './js/store.js',

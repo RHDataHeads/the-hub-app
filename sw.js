@@ -1,5 +1,5 @@
 // Debe coincidir con js/version.js (tests/version.test.js lo verifica).
-const APP_VERSION = '2.3.1';
+const APP_VERSION = '2.4.0';
 const CACHE = 'thehub-' + APP_VERSION;
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icons/icon.svg',

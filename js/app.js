@@ -1,4 +1,4 @@
-import { GROUPS, EXERCISES, exercisesByGroup, findExercise } from './catalog.js';
+import { GROUPS, EXERCISES, SECTIONS, sectionLabel, sectionMatches, exercisesByGroup, findExercise } from './catalog.js';
 import { PRESETS, TEMPLATE_DAYS, TEMPLATE_VERSION, DEFAULT_WEEK, WEEKDAYS, buildPlan, weekdayIndex, mondayOf } from './methodology.js';
 import { APP_VERSION } from './version.js';
 import { nextTarget } from './progression.js';
@@ -14,6 +14,9 @@ let toastMsg = '';
 let draft = JSON.parse(localStorage.getItem('thehub.draft') || 'null');
 let draftDayOverride = null; // permite entrenar otro día en un día de descanso
 let weekOffset = 0;          // 0 = semana actual, -1 = pasada, +1 = siguiente
+let addOpen = false;         // panel "+ Más ejercicios" en Hoy
+let shownDayIndex = null;    // día que muestra Hoy (para agregar ejercicios a ese día)
+const openSections = new Set(); // secciones desplegadas en el panel
 
 // ---------- utilidades ----------
 const dateStr = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -155,6 +158,18 @@ function scheduledDayFor(date) {
   return data.settings.weekSchedule[weekdayIndex(date)];
 }
 
+function draftItemFor(item, deload) {
+  const sug = nextTarget(lastSetsFor(item.exerciseId), item);
+  const weight = sug.weight === null ? '' : deload ? Math.round(sug.weight * 0.6 * 2) / 2 : sug.weight;
+  return {
+    exerciseId: item.exerciseId,
+    group: item.group,
+    rest: item.rest,
+    suggestion: { weight, reps: sug.reps },
+    sets: Array.from({ length: item.sets }, () => ({ weight, reps: sug.reps, done: false })),
+  };
+}
+
 function ensureDraft(dayIndex) {
   const plan = ensurePlan();
   if (draft && draft.dayIndex === dayIndex) return draft;
@@ -162,17 +177,7 @@ function ensureDraft(dayIndex) {
   draft = {
     dayIndex,
     date: dateStr(),
-    items: plan[dayIndex].items.map((item) => {
-      const sug = nextTarget(lastSetsFor(item.exerciseId), item);
-      const weight = sug.weight === null ? '' : deload ? Math.round(sug.weight * 0.6 * 2) / 2 : sug.weight;
-      return {
-        exerciseId: item.exerciseId,
-        group: item.group,
-        rest: item.rest,
-        suggestion: { weight, reps: sug.reps },
-        sets: Array.from({ length: item.sets }, () => ({ weight, reps: sug.reps, done: false })),
-      };
-    }),
+    items: plan[dayIndex].items.map((item) => draftItemFor(item, deload)),
   };
   saveDraft();
   return draft;
@@ -204,6 +209,7 @@ function renderToday() {
   }
 
   const d = ensureDraft(dayIndex);
+  shownDayIndex = dayIndex;
   const items = d.items.map((it, ei) => `
     <div class="card exercise">
       <div class="ex-head"><strong>${esc(exName(it.exerciseId))}</strong>
@@ -226,11 +232,62 @@ function renderToday() {
     ${backupBanner()}
     ${header}
     ${items}
+    ${addOpen ? addPanelHtml() : '<button class="secondary wide" data-action="toggle-add" type="button">+ Más ejercicios</button>'}
     <div class="row2 sticky-actions">
       <button class="secondary" data-action="discard" type="button">Descartar</button>
       <button data-action="finish" type="button">Terminar sesión</button>
     </div>
     <p class="muted center">Se guarda automáticamente en este teléfono.</p>`;
+}
+
+// Panel desplegable con todas las secciones y un formulario para crear ejercicios.
+function addPanelHtml() {
+  const all = allExercises();
+  const sections = SECTIONS.map((s, i) => {
+    const list = all.filter((e) => sectionMatches(e, s));
+    const key = sectionLabel(s);
+    return `<details class="section" data-key="${esc(key)}" ${openSections.has(key) ? 'open' : ''}>
+      <summary>${esc(key)} <span class="muted">(${list.length})</span></summary>
+      ${list.map((e) => `<div class="pick"><span>${esc(e.name)}</span><button class="small" data-action="add-to-day" data-ex-id="${esc(e.id)}" type="button">Agregar</button></div>`).join('') || '<p class="muted">Sin ejercicios todavía. Crea uno abajo.</p>'}
+    </details>`;
+  }).join('');
+  return `
+    <div class="card add-panel">
+      <div class="ex-head"><strong>Agregar a ${esc(data.plan[shownDayIndex].name)}</strong>
+        <button class="ghost small" data-action="toggle-add" type="button">Cerrar</button></div>
+      ${sections}
+      <h3>Crear ejercicio nuevo</h3>
+      <label>Nombre</label><input id="pick-name" placeholder="Ej. Abductor de cadera" />
+      <label>Sección</label>
+      <select id="pick-section">${SECTIONS.map((s, i) => `<option value="${i}">${esc(sectionLabel(s))}</option>`).join('')}</select>
+      <div style="margin-top:12px"><button data-action="add-custom-to-day" type="button">Crear y agregar</button></div>
+    </div>`;
+}
+
+function addToDay(dayIndex, exerciseId) {
+  const ex = findExercise(exerciseId, data.customExercises);
+  if (!ex) return toast('Ejercicio no encontrado.');
+  const p = PRESETS[data.settings.preset] || PRESETS[DEFAULT_PRESET];
+  const item = {
+    exerciseId: ex.id, group: ex.group, subgroup: ex.subgroup,
+    sets: p.sets, repMin: p.repMin, repMax: p.repMax, increment: p.increment, rest: p.rest,
+  };
+  data.plan[dayIndex].items.push(item);
+  if (draft && draft.dayIndex === dayIndex) {
+    draft.items.push(draftItemFor(item, isDeloadWeek()));
+    saveDraft();
+  }
+  persist();
+  toast(`Agregado: ${ex.name}`);
+}
+
+function addCustomToDay() {
+  const name = document.getElementById('pick-name').value.trim();
+  if (!name) return toast('Escribe el nombre del ejercicio.');
+  const s = SECTIONS[Number(document.getElementById('pick-section').value)];
+  const ex = { id: 'c-' + uid(), name, group: s.group, subgroup: s.subgroup, machine: false };
+  data.customExercises.push(ex);
+  addToDay(shownDayIndex, ex.id);
 }
 
 function toggleSet(ei, si) {
@@ -671,6 +728,9 @@ view.addEventListener('click', (e) => {
   else if (a === 'finish') { finishSession(); }
   else if (a === 'go-export') { setTab('more'); moreSection = 'settings'; render(); }
   else if (a === 'week-shift') { weekOffset += Number(el.dataset.delta); }
+  else if (a === 'toggle-add') { addOpen = !addOpen; }
+  else if (a === 'add-to-day') addToDay(shownDayIndex, el.dataset.exId);
+  else if (a === 'add-custom-to-day') addCustomToDay();
   else if (a === 'more-open') { moreSection = el.dataset.section || null; render(); window.scrollTo(0, 0); }
   else if (a === 'save-cardio') saveCardio();
   else if (a === 'pick-group') { catalogGroup = el.dataset.group; render(); }
@@ -704,6 +764,13 @@ view.addEventListener('input', (e) => {
     saveDraft();
   }
 });
+
+// Recordar qué secciones quedaron abiertas (el toggle no burbujea, por eso captura).
+view.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (!d.matches || !d.matches('details.section')) return;
+  if (d.open) openSections.add(d.dataset.key); else openSections.delete(d.dataset.key);
+}, true);
 
 view.addEventListener('change', (e) => {
   if (e.target.id === 'import-file' && e.target.files[0]) importFile(e.target.files[0]);

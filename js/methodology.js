@@ -9,14 +9,44 @@ export const PRESETS = {
 export const DEFAULT_PRESET = 'masa';
 export const DEFAULT_DELOAD_WEEKS = 5;
 
-// Dos días de entrenamiento. Cada grupo grande aparece 2 veces por semana.
+// Versión de la plantilla de rutina. Si cambia, la app regenera el plan guardado.
+export const TEMPLATE_VERSION = 2;
+
+// Tres días de empuje, jalón y piernas. Cada ranura es un grupo (y subgrupo opcional)
+// y genera un ejercicio editable en Ajustes.
 export const TEMPLATE_DAYS = [
-  { name: 'Día A', groups: ['Pierna', 'Pecho', 'Brazo', 'Core'] },
-  { name: 'Día B', groups: ['Espalda', 'Hombro', 'Glúteo', 'Pantorrilla'] },
+  {
+    name: 'Empuje',
+    focus: 'Pecho · Hombro · Tríceps',
+    slots: [
+      { group: 'Pecho' },
+      { group: 'Hombro' },
+      { group: 'Brazo', subgroup: 'Tríceps' },
+    ],
+  },
+  {
+    name: 'Jalón',
+    focus: 'Espalda · Bíceps',
+    slots: [
+      { group: 'Espalda' },
+      { group: 'Brazo', subgroup: 'Bíceps' },
+    ],
+  },
+  {
+    name: 'Piernas',
+    focus: 'Cuádriceps · Glúteo · Pantorrilla · Core',
+    slots: [
+      { group: 'Pierna' },
+      { group: 'Glúteo' },
+      { group: 'Pantorrilla' },
+      { group: 'Core' },
+    ],
+  },
 ];
 
 // Semana por defecto (Lunes a Domingo). Valor = índice en TEMPLATE_DAYS, null = descanso.
-export const DEFAULT_WEEK = [0, 1, null, 0, 1, null, null];
+// Cada día aparece dos veces por semana.
+export const DEFAULT_WEEK = [0, 1, 2, null, 0, 1, 2];
 export const WEEKDAYS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
 // Índice Lunes = 0 ... Domingo = 6
@@ -32,14 +62,15 @@ export function mondayOf(date) {
 }
 
 // Construye un plan editable a partir del preset y el catálogo.
-// exerciseFor(group) devuelve el id del ejercicio por defecto del grupo.
+// exerciseFor(slot) devuelve el id del ejercicio por defecto de la ranura.
 export function buildPlan(presetKey, exerciseFor) {
   const p = PRESETS[presetKey] || PRESETS[DEFAULT_PRESET];
   return TEMPLATE_DAYS.map((day) => ({
     name: day.name,
-    items: day.groups.map((g) => ({
-      exerciseId: exerciseFor(g),
-      group: g,
+    items: day.slots.map((slot) => ({
+      exerciseId: exerciseFor(slot),
+      group: slot.group,
+      subgroup: slot.subgroup,
       sets: p.sets,
       repMin: p.repMin,
       repMax: p.repMax,

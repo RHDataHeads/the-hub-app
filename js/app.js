@@ -1,5 +1,6 @@
 import { GROUPS, EXERCISES, exercisesByGroup, findExercise } from './catalog.js';
-import { PRESETS, TEMPLATE_DAYS, WEEKDAYS, buildPlan, weekdayIndex, mondayOf } from './methodology.js';
+import { PRESETS, TEMPLATE_DAYS, TEMPLATE_VERSION, DEFAULT_WEEK, WEEKDAYS, buildPlan, weekdayIndex, mondayOf } from './methodology.js';
+import { APP_VERSION } from './version.js';
 import { nextTarget } from './progression.js';
 import { oneRm, bmr, tdee, calorieTarget, hrMax, fatMaxZone, formatMmSs } from './calc.js';
 import { load, save, exportJson, importJson, emptyData } from './store.js';
@@ -36,14 +37,20 @@ function toast(msg) {
   setTimeout(() => { toastMsg = ''; render(); }, 2500);
 }
 
-function defaultExerciseFor(group) {
-  const found = allExercises().find((e) => e.group === group);
+// slot = { group, subgroup? } de la plantilla; devuelve el primer ejercicio que coincide.
+function defaultExerciseFor(slot) {
+  const found = allExercises().find((e) => e.group === slot.group && (!slot.subgroup || e.subgroup === slot.subgroup));
   return found ? found.id : 'cardio-generic';
 }
 
+// Si la plantilla cambió (o no hay plan), regenera el plan y la semana por defecto.
 function ensurePlan() {
-  if (!data.plan) {
+  if (!data.plan || data.settings.templateVersion !== TEMPLATE_VERSION) {
     data.plan = buildPlan(data.settings.preset, defaultExerciseFor);
+    data.settings.weekSchedule = [...DEFAULT_WEEK];
+    data.settings.templateVersion = TEMPLATE_VERSION;
+    draft = null;
+    saveDraft();
     persist();
   }
   return data.plan;
@@ -183,7 +190,7 @@ function renderToday() {
   const sched = scheduledDayFor(now);
   const dayIndex = draftDayOverride ?? (draft ? draft.dayIndex : sched);
   const header = `<div class="hero"><div class="muted">${esc(fmtLong(now))}</div>
-    <h2>${dayIndex === null || dayIndex === undefined ? 'Día de descanso' : esc(plan[dayIndex].name) + ' · ' + esc(TEMPLATE_DAYS[dayIndex].groups.join(', '))}</h2></div>`;
+    <h2>${dayIndex === null || dayIndex === undefined ? 'Día de descanso' : esc(plan[dayIndex].name) + ' · ' + esc(TEMPLATE_DAYS[dayIndex].focus)}</h2></div>`;
 
   if (dayIndex === null || dayIndex === undefined) {
     view.innerHTML = `
@@ -486,7 +493,7 @@ function renderSettings(back) {
     <h3>${esc(day.name)}</h3>
     ${day.items.map((it, ii) => `
       <div class="card">
-        <label>${esc(it.group)}</label>
+        <label>${esc(it.subgroup ? it.group + ' · ' + it.subgroup : it.group)}</label>
         <select data-plan="exercise" data-day="${di}" data-item="${ii}">
           ${allExercises().map((e) => `<option value="${e.id}" ${e.id === it.exerciseId ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}
         </select>
@@ -547,6 +554,7 @@ function renderSettings(back) {
 
     <h2>Respaldo</h2>
     <div class="card" id="backup-card">
+      <p class="muted">Versión instalada: ${esc(APP_VERSION)}</p>
       <p class="muted">Último respaldo: ${s.lastBackup ? esc(s.lastBackup) : 'nunca'}</p>
       <div class="row2">
         <button data-action="export" type="button">Exportar JSON</button>
@@ -708,6 +716,19 @@ if (TABS.includes(initial)) tab = initial;
 runTimer();
 render();
 
+// Actualizaciones: el service worker nuevo toma control solo; si ya había uno,
+// recargamos una vez para mostrar la versión nueva. Revisamos al volver a la app.
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') reg.update();
+    });
+  }).catch(() => {});
 }

@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/calc.test.js tests/progression.test.js tests/store.test.js"
+    "test": "node --test tests/calc.test.js tests/progression.test.js tests/store.test.js tests/methodology.test.js tests/version.test.js"
   }
 }

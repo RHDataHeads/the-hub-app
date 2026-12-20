@@ -1,0 +1,9 @@
+{
+  "name": "the-hub-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/calc.test.js tests/progression.test.js tests/store.test.js"
+  }
+}
